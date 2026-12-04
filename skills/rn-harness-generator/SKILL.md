@@ -338,6 +338,10 @@ Feature hooks를 화면에 연결하고 전체 UI를 구현:
 5. 로딩/에러/빈 상태 처리
 6. 리스트는 **FlashList** 사용 (ScrollView로 리스트 렌더링 금지)
 7. 폼은 **React Hook Form + Zod** 사용
+8. 하단 탭은 **Expo 공식 Native Tabs**(`expo-router/native-tabs`, SDK 58+ / SDK 54~57 은 `expo-router/unstable-native-tabs`)로 만든다 — iOS 26 에서 시스템 리퀴드 글래스 탭바가 나온다. JS `<Tabs />`·`@react-navigation/bottom-tabs` 로 흉내 내지 않는다
+   - 탭마다 안쪽에 `<Stack />`(헤더·push 담당), 루트는 `ThemeProvider`(`DefaultTheme`/`DarkTheme`)로 감싼다(탭 전환 흰 화면 번쩍임 방지)
+   - 아이콘은 `sf` + `md` 둘 다 지정. 탭 5개 초과(Android 한도)·탭바 모양 커스텀·런타임 탭 추가가 꼭 필요할 때만 JS 탭을 쓰고 PRD 에 이유를 적는다
+   - 참고: https://docs.expo.dev/router/advanced/native-tabs/
 
 **Quick QA Gate:**
 ```bash

@@ -54,7 +54,7 @@ app/
 │   ├── login.tsx
 │   └── signup.tsx
 ├── (tabs)/
-│   ├── _layout.tsx
+│   ├── _layout.tsx      # NativeTabs (expo-router/native-tabs) — 탭마다 안쪽 Stack
 │   ├── index.tsx        # 홈
 │   ├── explore.tsx
 │   └── profile.tsx
