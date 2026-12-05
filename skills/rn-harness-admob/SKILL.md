@@ -259,25 +259,59 @@ export async function initializeAds(): Promise<void> {
     consentInfo.status === AdsConsentStatus.REQUIRED
   ) {
     await AdsConsent.showForm();
+    // 폼 닫힘 애니메이션이 끝나기 전에 ATT 를 띄우면 iOS 에서 투명 창이 남아
+    // 앱 전체 터치가 먹통이 된다. 800ms → active 대기 → 300ms.
+    await sleep(800);
+    await whenActive();
+    await sleep(300);
   }
 
   // 3. iOS ATT — only after the consent form is gone.
   //    AdMob 의 ATT 안내 메시지가 "다음 화면에서 '허용'을 탭하세요" 라고
   //    말하므로 순서가 뒤집히면 안내가 무의미해진다.
   //    ATT 얼럿은 앱이 active 일 때만 뜬다. 아직이면 한 번만 기다린다.
+  let attAuthorized = true;
   if (Platform.OS === 'ios') {
     await whenActive();
-    await requestTrackingPermissionsAsync();
+    const { status } = await requestTrackingPermissionsAsync();
+    attAuthorized = status === 'granted';
   }
 
   // 4. Check final consent status
-  const { canRequestAds } = await AdsConsent.getConsentInfo();
+  const info = await AdsConsent.getConsentInfo();
 
-  // 5. Initialize Mobile Ads SDK only after consent is resolved
-  if (canRequestAds) {
+  // 5. 개인화 판정 — ATT 를 허용하지 않았으면 비개인화(5.1.1(iv)).
+  //    status 만 보면 안 된다: NOT_REQUIRED(GDPR 밖, 한국 등)는 개인화가 맞고,
+  //    OBTAINED 는 "폼을 마쳤다"일 뿐이라 실제 선택은 getUserChoices 에서 읽는다.
+  personalized = attAuthorized && (await resolvePersonalized(info.status));
+
+  // 6. Initialize Mobile Ads SDK only after consent is resolved.
+  //    광고 컴포넌트는 adsReady 를 기다린 뒤 로드한다.
+  if (info.canRequestAds) {
     await mobileAds().initialize();
   }
+  markReady(info.canRequestAds);
 }
+
+let personalized = false;
+let readyResolve!: (ok: boolean) => void;
+/** 광고를 로드하기 전에 await 한다. false 면 광고를 요청하지 않는다. */
+export const adsReady = new Promise<boolean>((r) => (readyResolve = r));
+function markReady(ok: boolean) { readyResolve(ok); }
+/** 모든 광고 요청에 같은 값을 넣는다. */
+export const isNonPersonalized = () => !personalized;
+
+async function resolvePersonalized(status: AdsConsentStatus): Promise<boolean> {
+  if (status === AdsConsentStatus.NOT_REQUIRED) return true;
+  if (status !== AdsConsentStatus.OBTAINED) return false;
+  try {
+    return (await AdsConsent.getUserChoices()).selectPersonalisedAds === true;
+  } catch {
+    return false;
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** 앱이 foreground 로 올라올 때까지 기다린다. 이미 active 면 즉시 반환. */
 function whenActive(): Promise<void> {
@@ -337,11 +371,11 @@ Required by Google: A user-accessible "manage privacy" option must exist in the 
 
 **Step 5**: Update ad request based on consent.
 
-When consent is denied for personalized ads, request non-personalized only:
+Every ad request uses the single decision from `initializeAds()` (ATT not granted → non-personalized; `NOT_REQUIRED` → personalized). Do **not** use `status !== OBTAINED` — that makes every non-EEA user (e.g. all of Korea) non-personalized and cuts eCPM.
 ```typescript
-// In AdBanner.tsx, useInterstitial.ts, etc.
-const { canRequestAds, status } = await AdsConsent.getConsentInfo();
-const requestNonPersonalizedAdsOnly = status !== AdsConsentStatus.OBTAINED;
+// In AdBanner.tsx, useInterstitial.ts, etc. — load only after adsReady resolves true
+const canRequestAds = await adsReady;
+const requestNonPersonalizedAdsOnly = isNonPersonalized();
 
 <BannerAd
   unitId={getAdUnitId('BANNER')}
