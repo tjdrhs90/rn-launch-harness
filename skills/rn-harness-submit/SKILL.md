@@ -181,20 +181,23 @@ EAS Submit handles the binary upload. Additional metadata via ASC API:
 
 9. **Age Rating Declarations** — required, and easy to miss
 
-   `PATCH /v1/apps/{id}/relationships/ageRatingDeclaration` (or the version's
-   `ageRatingDeclaration`). Apple added questions in 2026; an app that only answered the old
-   questionnaire has them unset and **cannot enter review**:
+   Read with `GET /v1/appInfos/{appInfoId}/ageRatingDeclaration`, then write with
+   `PATCH /v1/ageRatingDeclarations/{id}` (the declaration id equals the appInfo id).
+   Apple added questions in 2026; an app that only answered the old questionnaire has them
+   unset and **cannot enter review**:
 
    ```
    userGeneratedContent · messagingAndChat · ageAssurance · gunsOrOtherWeapons
-   advertising · healthOrWellnessTopics · parentalControls
+   advertising · healthOrWellnessTopics · parentalControls · socialMedia
    ```
 
    - **If AdMob is enabled, `advertising` MUST be Yes.** Banners count. Getting this wrong
      gets the build bounced by Apple's automated analysis before a human sees it.
+   - **`socialMedia` must be answered too** (No for a typical app). Left unset it fails as
+     `409 STATE_ERROR.ENTITY_STATE_INVALID (/data/attributes/socialMedia)`.
    - Unset attributes surface as `409 STATE_ERROR.ENTITY_STATE_INVALID` at submit time.
-   - **`GET` on `ageRatingDeclarations` returns `403`** — write-only. You cannot verify over
-     the API; check the Connect web UI if you need to confirm.
+   - A new version's appInfo is copied from the live version, so re-check these right before
+     every submission, not only the first one.
 
 10. **Submit for Review** — three calls, not one
 

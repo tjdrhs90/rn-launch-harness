@@ -78,8 +78,13 @@ Two ways this bites:
 
 **Any app with AdMob must set `advertising` = Yes.** Banners count.
 
-**`ageRatingDeclarations` is write-only over the API** — `GET` returns `403`. You cannot
-audit which apps are configured; you have to look in the Connect web UI. Budget for that.
+**`socialMedia` must be answered too** (No for a typical app). Unset, submission fails with
+`409 STATE_ERROR.ENTITY_STATE_INVALID (/data/attributes/socialMedia)`.
+
+**You can audit it over the API.** The old `/appStoreVersions/{id}/ageRatingDeclaration` path
+returns `403`, but `GET /v1/appInfos/{appInfoId}/ageRatingDeclaration` works, and
+`PATCH /v1/ageRatingDeclarations/{id}` (same id as the appInfo) writes it. A new version's appInfo
+is copied from the live one, so re-check before every submission.
 
 ## App Store Connect API — submitting for review
 
