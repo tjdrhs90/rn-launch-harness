@@ -156,13 +156,19 @@ export default {
   name: "$APP_NAME",
   slug: "$APP_SLUG",
   version: "1.0.0",
-  // Default language: Korean
-  primaryLanguage: "ko",
+  // (No `primaryLanguage` — it is not an Expo field and only triggers an expo-doctor schema warning.
+  //  Default language is set per platform: ios.infoPlist.CFBundleDevelopmentRegion / locales.)
   // Orientation: Portrait only
   orientation: "portrait",
   // EAS Update (OTA) — auto-configured by eas update:configure
   updates: {
     url: "https://u.expo.dev/[PROJECT_ID]",
+    // Required for local builds (prebuild + gradlew / fastlane): they do not read the
+    // eas.json channel, so without this header the binary ships with no channel and
+    // `eas update --channel production` never reaches it.
+    requestHeaders: {
+      "expo-channel-name": "production",
+    },
   },
   runtimeVersion: {
     policy: "appVersion",
