@@ -244,18 +244,31 @@ export async function initializeAds(): Promise<void> {
   if (started) return;
   started = true;
 
-  // 1. Request UMP consent info update
-  const consentInfo = await AdsConsent.requestInfoUpdate({
-    // For testing in non-EU regions, simulate EU geography:
-    debugGeography: __DEV__
-      ? AdsConsentDebugGeography.EEA
-      : AdsConsentDebugGeography.DISABLED,
-    testDeviceIdentifiers: __DEV__ ? ['EMULATOR'] : [],
-  });
+  // 0. iOS 에서 ATT 를 이미 거부(denied·restricted)했으면 UMP 폼을 띄우지 않는다.
+  //    추적을 거부한 사람에게 동의 폼을 또 보이면 Guideline 5.1.1(iv) 반려다.
+  const attDenied =
+    Platform.OS === 'ios' &&
+    ['denied', 'restricted'].includes(
+      (await getTrackingPermissionsAsync().catch(() => null))?.status ?? ''
+    );
+
+  // 1. Request UMP consent info update (10s timeout). 실패·타임아웃이면 아래
+  //    getConsentInfo() 의 canRequestAds(이전 세션 값)로 진행한다.
+  const consentInfo = await Promise.race([
+    AdsConsent.requestInfoUpdate({
+      // For testing in non-EU regions, simulate EU geography:
+      debugGeography: __DEV__
+        ? AdsConsentDebugGeography.EEA
+        : AdsConsentDebugGeography.DISABLED,
+      testDeviceIdentifiers: __DEV__ ? ['EMULATOR'] : [],
+    }),
+    sleep(10_000).then(() => null),
+  ]).catch(() => null);
 
   // 2. Show consent form if required — this must finish before ATT
   if (
-    consentInfo.isConsentFormAvailable &&
+    !attDenied &&
+    consentInfo?.isConsentFormAvailable &&
     consentInfo.status === AdsConsentStatus.REQUIRED
   ) {
     await AdsConsent.showForm();
@@ -266,19 +279,33 @@ export async function initializeAds(): Promise<void> {
     await sleep(300);
   }
 
-  // 3. iOS ATT — only after the consent form is gone.
+  // 3. Check consent status (실패해도 SDK 가 이전 세션 값을 준다)
+  const info = await AdsConsent.getConsentInfo();
+
+  // 4. iOS ATT — only after the consent form is gone.
   //    AdMob 의 ATT 안내 메시지가 "다음 화면에서 '허용'을 탭하세요" 라고
   //    말하므로 순서가 뒤집히면 안내가 무의미해진다.
   //    ATT 얼럿은 앱이 active 일 때만 뜬다. 아직이면 한 번만 기다린다.
+  //    ATT 를 이미 거부했거나, UMP(GDPR) 폼에서 개인화를 거부했으면
+  //    (OBTAINED 인데 selectPersonalisedAds !== true) ATT 를 묻지 않는다 —
+  //    같은 흐름에서 추적을 두 번 묻는 것도 5.1.1(iv) 다.
   let attAuthorized = true;
   if (Platform.OS === 'ios') {
-    await whenActive();
-    const { status } = await requestTrackingPermissionsAsync();
-    attAuthorized = status === 'granted';
+    const declinedInUmp =
+      info.status === AdsConsentStatus.OBTAINED &&
+      !(await resolvePersonalized(info.status));
+    if (attDenied || declinedInUmp) {
+      attAuthorized = false;
+    } else {
+      await whenActive();
+      const current = await getTrackingPermissionsAsync();
+      const { status } =
+        current.status === 'undetermined'
+          ? await requestTrackingPermissionsAsync()
+          : current;
+      attAuthorized = status === 'granted';
+    }
   }
-
-  // 4. Check final consent status
-  const info = await AdsConsent.getConsentInfo();
 
   // 5. 개인화 판정 — ATT 를 허용하지 않았으면 비개인화(5.1.1(iv)).
   //    status 만 보면 안 된다: NOT_REQUIRED(GDPR 밖, 한국 등)는 개인화가 맞고,
@@ -331,7 +358,10 @@ function whenActive(): Promise<void> {
 
 ```typescript
 import { AppState, Platform } from 'react-native';
-import { requestTrackingPermissionsAsync } from 'expo-tracking-transparency';
+import {
+  getTrackingPermissionsAsync,
+  requestTrackingPermissionsAsync,
+} from 'expo-tracking-transparency';
 ```
 
 **Step 3**: Call `initializeAds()` once at app startup. ATT 는 이 함수 안에서

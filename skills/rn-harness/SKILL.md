@@ -93,7 +93,7 @@ AskUserQuestion으로 필수 정보 수집:
 ```
 앱 개발을 시작하기 전에 몇 가지 정보가 필요합니다:
 
-1. 회사/개발자명 (Bundle ID용, 예: gonigon)
+1. 회사/개발자명 (Bundle ID용, 예: acme)
    → com.{회사명}.{앱이름} 형태로 iOS/Android 동일하게 사용
 
 2. 앱 기본 언어: (기본: ko — 한국어)
@@ -131,7 +131,7 @@ default_language: ko
 
 # Developer Info
 developer:
-  company_name: ""          # Bundle ID용 (예: gonigon)
+  company_name: ""          # Bundle ID용 (예: acme)
   email: ""                 # 지원 이메일
   privacy_url: ""           # 개인정보처리방침 URL
   homepage_url: ""          # 홈페이지 (Android) / 마케팅 URL (iOS)

@@ -52,7 +52,8 @@ user takes to get there. A permission for an unreachable or not-yet-built featur
 rejection, and "we will use it later" in the review notes makes it worse.
 
 **3. Age rating declarations are complete** — especially `advertising` = Yes for any AdMob
-build (step A-3.9). Cannot be verified over the API; check the Connect UI.
+build (step A-3.9). Read/fix over the API (`GET /v1/appInfos/{id}/ageRatingDeclaration` →
+`PATCH /v1/ageRatingDeclarations/{id}`); unset fields fail submission with 409.
 
 **4. Android: read the *merged* manifest, not yours.** Dependencies merge in their own
 permissions, and Play Console will demand a declaration for them.

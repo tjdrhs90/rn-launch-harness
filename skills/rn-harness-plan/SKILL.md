@@ -173,7 +173,7 @@ After PRD is finalized, update `docs/harness/config.md` with:
 ```yaml
 app_name: "[앱 이름]"
 app_slug: "[kebab-case slug]"     # e.g., budget-book
-bundle_id: "com.{company}.{slug}" # e.g., com.gonigon.budgetbook (no hyphens)
+bundle_id: "com.{company}.{slug}" # e.g., com.acme.budgetbook (no hyphens)
 ```
 
 ## State Update
