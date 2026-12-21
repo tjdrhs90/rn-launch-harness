@@ -24,7 +24,7 @@ Called by the orchestrator as Phase 10.
 ## Part 0: Pre-submission checks — run these before anything else
 
 Every one of these has caused a real rejection. See `docs/store-gotchas.md` for the full
-write-ups. Four checks, all cheap:
+write-ups. Seven checks, all cheap:
 
 **1. No placeholder purpose strings in the generated `Info.plist`.**
 Reading `app.json` is not enough — **Expo applies a package's config plugin whenever the
@@ -66,6 +66,38 @@ grep uses-permission \
 `FOREGROUND_SERVICE_*` needs a Play Console declaration **with a mandatory demo video**;
 `SCHEDULE_EXACT_ALARM`, `QUERY_ALL_PACKAGES`, and `READ_MEDIA_*` need declarations too. Past
 the compliance deadline these block updates while the live listing stays up — easy to miss.
+
+**5. Binary localizations match the store listing.** The App Store's "Languages" line comes from
+the binary, not from the metadata locales. If `CFBundleLocalizations` is missing the listing
+shows **"English" only**, even for a Korean-only app or one with 30 translated listings. In the
+prebuilt `Info.plist`, check:
+
+- `CFBundleDevelopmentRegion` = the app's default language (e.g. `ko`)
+- `CFBundleLocalizations` lists **every** language the app ships UI strings for (Korean-only
+  app → `["ko"]`)
+- multi-language apps also set `CFBundleAllowMixedLocalizations: true` and `expo.locales` (one
+  `locales/<lang>.json` per language), and the in-app dictionary has every key for every listed
+  language — listing a language with half its strings missing is worse than not listing it
+
+```bash
+plutil -p ios/*/Info.plist | grep -A40 -E 'CFBundleLocalizations|CFBundleDevelopmentRegion'
+```
+
+**6. Privacy manifest tracking flag.** `NSPrivacyTracking = true` with an empty
+`NSPrivacyTrackingDomains` uploads and processes fine, then turns the build into **Invalid
+Binary after you submit** (ITMS-91064). For an AdMob app leave both keys out or set
+`NSPrivacyTracking = false`, and declare tracking per data type
+(`NSPrivacyCollectedDataTypeTracking`) and in the App Privacy label. The Invalid Binary reason
+code is only emailed to the account holder — it is not in App Store Connect or the API — so
+read that email before re-uploading, and re-check the version state a while after submitting
+instead of stopping at `WAITING_FOR_REVIEW`.
+
+**7. Open review promises.** If an earlier version was approved because you told App Review
+"we'll fix X in the next submission" (the *Bug Fix Submissions* route), keep a per-app list of
+those promises and confirm **this build** contains the fix — in the prebuilt `Info.plist` or the
+actual behaviour, not just in the source tree. A fix that is merged but not in the uploaded
+binary is a broken promise, and a broken promise closes the bug-fix-approval route for later
+rejections.
 
 ---
 
@@ -169,6 +201,9 @@ EAS Submit handles the binary upload. Additional metadata via ASC API:
 7. **Build Assignment**
    - Wait for build processing (`processingState: VALID`)
    - Link build to version
+   - **Several builds under one marketing version?** Pick the one with the highest build
+     number (tie-break: latest `uploadedDate`). Selecting by version string alone takes the
+     first match and silently submits an old binary.
 
 8. **Review Information**
    - Contact: `config.md → ios_review` (first_name, last_name, phone)
@@ -179,6 +214,12 @@ EAS Submit handles the binary upload. Additional metadata via ASC API:
      Write what the app does that a reviewer might otherwise misread. State facts only — a note
      saying a permission is there "for a future feature" gets the build rejected.
      **When resubmitting after a rejection, update the notes BEFORE submitting**, not after.
+   - **Brand-new app, first submission:** expect a Guideline 2.1 *Information Needed* round
+     unless the notes already answer it. Pre-fill them with a demo video link (unlisted YouTube
+     works) showing the main flow on a real device, and short answers to the standard
+     questions: who the app is for, what each main feature does, where content and data come
+     from, whether there are accounts, payments, or user-generated content, and which
+     permissions the app asks for and why.
 
 9. **Age Rating Declarations** — required, and easy to miss
 
@@ -225,6 +266,31 @@ EAS Submit handles the binary upload. Additional metadata via ASC API:
     **Metadata stays editable through `WAITING_FOR_REVIEW` and `IN_REVIEW`.** It locks at
     `READY_FOR_SALE`, where `PATCH` returns `409`. A wrong release note is fixable right up
     until release — and unfixable one minute after.
+
+    **First non-consumable in-app purchase** cannot be submitted on its own or added through
+    `reviewSubmissionItems` (`409 FIRST_NON_CONSUMABLE_MUST_BE_SUBMITTED_ON_VERSION`). Add the IAP
+    and the app version to the same submission in the App Store Connect web UI; otherwise only
+    the app goes to review.
+
+### A-3.5: After a rejection — order matters
+
+1. **Reply in App Store Connect's review thread (Resolution Center) first** — before uploading
+   a new build, editing metadata, or resubmitting. Once a new build is uploaded or the
+   submission changes, the reply box for that rejection can lock and the reviewer never sees
+   your explanation. There is no API for this; it is a manual web step, so pause and ask the
+   user to do it.
+2. **Reproduce a crash rejection with the exact submitted binary**, not a dev build:
+   - Android: `bundletool build-apks --mode=universal` from the submitted AAB, install the
+     universal APK on an emulator, launch, read `adb logcat` for `FATAL EXCEPTION`.
+   - iOS: Release-configuration simulator build from the same commit (arm64 for Apple-silicon
+     simulators), **fresh install**, walk the consent flow both ways — UMP form → ATT **Allow**,
+     and again with ATT **Don't Allow** — and leave it running 40 s or more (ads and consent
+     callbacks arrive late). Then check the simulator's crash reports.
+   - Reviewers use the newest OS on physical devices, **including iPad** — an iPhone-only app
+     still runs there in compatibility mode, so try an iPad simulator too.
+3. Fix, then update review notes (step 8), then upload and resubmit (step 10).
+4. If the approval relied on a "we'll fix it next submission" promise, record it — Part 0
+   check 7 enforces it on the next submission.
 
 ### A-4: iOS Result
 
@@ -281,7 +347,20 @@ Please complete these in Play Console (https://play.google.com/console):
    - Production → Countries/regions
    - Select distribution countries
 
-8. INTERNAL TESTING TESTERS (1-time manual setup):
+8. FIRST PRODUCTION LAUNCH — avoid an accidental public release:
+   Approval of a production release publishes it immediately unless Managed publishing
+   is on, and Play does NOT allow Managed publishing on an app's very first publish.
+   Internal testing does not count either. So:
+   a. Upload the AAB to a CLOSED testing track (API: status=draft while the app has
+      never been published), set testers + countries, and "Send for review".
+   b. Right after sending — even while in review — turn on Publishing overview →
+      Managed publishing, then reopen the page to confirm it is on.
+   c. When closed testing is approved, a human presses "Publish" (with Managed
+      publishing on, nothing goes out by itself — testers can't install until then).
+   d. Promote the same build to production → send for review → approved → a human
+      presses "Publish". Never send production for review with Managed publishing off.
+
+9. INTERNAL TESTING TESTERS (1-time manual setup):
    - Testing → Internal testing → Testers tab
    - Select/create your email list (your developer account) and click Save.
    - Note: The Google Play Developer API strictly rejects tester assignment on internal tracks (`Cannot set tester group on an internal track`), so this 1-time web UI step is required. Subsequent builds uploaded via API will automatically deploy to this list.
@@ -408,6 +487,16 @@ Complete the items listed above, then press Enter to retry submission.
 (Or type "done" to finish — you can submit manually from Play Console.)
 ```
 
+### B-6.5: Rejected app — changes are not sent for review
+
+After an app or update has been rejected (or has any unresolved policy issue), committing an
+edit through the Publishing API no longer sends it for review: the edit lands with
+`changesNotSentForReview`, and nothing happens until a human opens **Play Console →
+Publishing overview → "Send changes for review"**. Retrying the API does not help. Detect it,
+tell the user exactly where to click, and verify afterwards that the release status moved.
+When submitting several apps in one batch, isolate each app — one app with an open issue
+must not abort the rest.
+
 ### B-7: Android Result
 
 ```
@@ -502,3 +591,7 @@ current_phase: done
 - Part 0 checks pass: no placeholder purpose strings, no permission without a reachable feature, age rating declarations set (`advertising` = Yes when AdMob is on), merged Android manifest reviewed
 - iOS submit uses the `reviewSubmissions` 3-call flow — `appStoreVersionSubmissions` CREATE is deprecated (403)
 - Resubmission after rejection: reuse the rejected version, detach stale `reviewSubmissionItems` (`removed: true`), update review notes BEFORE submitting
+- After a rejection: reply in the Resolution Center BEFORE uploading a new build or editing metadata; reproduce crashes from the exact submitted binary
+- Part 0 checks 5–7 pass: `CFBundleLocalizations` lists every shipped language, no `NSPrivacyTracking=true` with empty domains, every open review promise is in this build
+- Same marketing version with several builds → submit the highest build number
+- First Android production launch: closed testing first, Managed publishing on before production review

@@ -151,6 +151,14 @@ Verify all required settings:
 - AdMob plugin config
 - EAS Update config (`updates.url`, `runtimeVersion`)
 
+**Build numbers — one sequence for life.** A new app starts at **1** and goes up by 1 on
+every upload, forever. Android `versionCode` = (highest versionCode on Play) + 1; it can never
+go down, so do not encode dates in it. For a cross-platform project, use **the same number**
+for the iOS build number so one number identifies the same code on both stores. Do not bump
+Android just because iOS needs a new build — read it, don't spend it. With `autoIncrement` /
+`appVersionSource: remote`, EAS keeps the counter; if you ever build outside EAS, sync it back
+(`eas build:version:set`) before the next EAS build.
+
 ### Step 4.5: Android Signing Keystore (ASK FIRST — never auto-generate silently)
 
 By default `eas build` **auto-generates a brand-new Android keystore** on the first build. NEVER let this happen silently: if the app is **already live on Google Play**, a new keystore produces an AAB that Play **rejects** (`signed with the wrong key`), and the original key cannot be recovered. Always ask the user first.
@@ -227,6 +235,34 @@ Common iOS local build failures:
 
 If local build fails with signing issues, skip to cloud build (EAS handles provisioning automatically).
 
+**Run the shrunk release before any track upload.** R8/minify only runs in release, and
+debug builds and `lintVitalRelease` pass without it. A classic case: WorkManager (pulled in by
+AdMob/Firebase) creates `WorkDatabase_Impl` by reflection at startup; R8 strips it and the
+release crashes before the first screen (`Failed to create an instance of
+androidx.work.impl.WorkDatabase`). Keep rules (inject via a config plugin into
+`proguard-rules.pro`):
+
+```
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+```
+
+Then: release AAB → `bundletool build-apks --mode=universal` → install on an emulator → first
+screen loads and `adb logcat` shows no `FATAL EXCEPTION`.
+
+#### Expo SDK 58 upgrade traps
+
+- **iOS deployment target 16.4.** SDK 58 requires it. A build script or fastlane `xcargs` that
+  forces an older `IPHONEOS_DEPLOYMENT_TARGET` on every target overrides the project and breaks
+  the build — remove such overrides or raise them.
+- **Remove custom scene-lifecycle config plugins.** The SDK 58 `AppDelegate` template already
+  uses the scene-based life cycle; an older plugin that patched it in makes `prebuild` fail.
+- **Android R8 keep rules** above — required once minify is on.
+- **Local Maven/CocoaPods mirrors pinned to an older RN** pull the wrong Hermes artifacts
+  (compile errors in Hermes/JSI). Point SDK 58 builds at the official repositories.
+- If an upload tool reports failure, check the log for `UPLOAD SUCCEEDED` and the store's
+  build list before rebuilding — false failures happen.
+
 ### Step 6: Cloud Build
 
 ```bash
@@ -268,6 +304,20 @@ eas build:list --limit 1 --platform ios --json --non-interactive | grep -i chann
 ```
 
 If `eas build:list` shows a build with `channel: null`, the build was created before the `channel` field was added to eas.json — rebuild so the binding takes effect, otherwise OTA will never reach it.
+
+### Optional: release builds off your machine (CI)
+
+Optional — skip unless the user wants it. Both are **manual-start only**:
+
+- **iOS — Xcode Cloud:** a "Release" workflow started by hand (Archive → upload to App Store
+  Connect). Apple signs it. Xcode Cloud assigns its own build numbers, so when you attach an
+  app set App Store Connect → Xcode Cloud → Settings → *Next Build Number* above the highest
+  build already uploaded (and again if you later upload a local build).
+- **Android — GitHub Actions:** a `workflow_dispatch` job that builds the AAB, sets
+  `versionCode` = Play max + 1 at run time, and signs with the upload keystore stored in repo
+  secrets. Verify the AAB's signing certificate matches before any upload.
+- Building only (artifact, no upload) is safe to run. **Uploading to TestFlight or a Play track
+  is a store action — only with the user's explicit go-ahead.**
 
 ## Output
 
@@ -326,3 +376,5 @@ next_role: rn-harness-screenshot
 - `production` build must report `channel: "production"` (`eas build:list`) — `null` blocks OTA delivery
 - Build failure blocks next Phase
 - Build URL must be recorded on success
+- Build numbers: new app starts at 1, +1 per upload, Android `versionCode` never decreases; cross-platform iOS uses the same number
+- Android release (minified) must launch on an emulator with no `FATAL EXCEPTION` before any track upload

@@ -187,6 +187,14 @@ export default {
       // Accessibility Bundle Name (다양한 검색 키워드)
       CFBundleDisplayName: "$APP_DISPLAY_NAME",
       CFBundleSpokenName: "$APP_SPOKEN_NAME", // 영문 발음명
+      // 바이너리 언어 — 없으면 App Store 에 "Languages: English" 만 표시된다.
+      // 한국어 전용 앱: 아래 그대로. 다국어 앱: 지원하는 모든 언어 코드를 나열하고
+      // CFBundleAllowMixedLocalizations: true + expo.locales(언어별 locales/<lang>.json)도 채운다.
+      CFBundleDevelopmentRegion: "ko",
+      CFBundleLocalizations: ["ko"],
+      // AdMob 앱 ID 를 infoPlist 에도 직접 넣는다(플러그인 누락·위치 오류 대비).
+      // 이 키가 없으면 iOS 가 시작 즉시 크래시한다(GADInvalidInitializationException → 2.1 반려).
+      GADApplicationIdentifier: "ca-app-pub-XXXX~YYYY",
     },
     config: {
       usesNonExemptEncryption: false,
@@ -348,6 +356,11 @@ Feature hooks를 화면에 연결하고 전체 UI를 구현:
    - 탭마다 안쪽에 `<Stack />`(헤더·push 담당), 루트는 `ThemeProvider`(`DefaultTheme`/`DarkTheme`)로 감싼다(탭 전환 흰 화면 번쩍임 방지)
    - 아이콘은 `sf` + `md` 둘 다 지정. 탭 5개 초과(Android 한도)·탭바 모양 커스텀·런타임 탭 추가가 꼭 필요할 때만 JS 탭을 쓰고 PRD 에 이유를 적는다
    - 참고: https://docs.expo.dev/router/advanced/native-tabs/
+9. **스와이프 행은 `ReanimatedSwipeable`**(`react-native-gesture-handler/ReanimatedSwipeable`) — 구 `Swipeable` 과 콜백 인자가 다르다
+   - `renderRightActions(progress, translation, methods)` / `renderLeftActions` 의 `progress`·`translation` 은 Reanimated **SharedValue** 다. `Animated.AnimatedInterpolation` 이 아니다
+   - 구 `Swipeable` 식 `progress.interpolate(...)`·`translation.interpolate(...)` 는 **행이 렌더링되는 순간** `undefined is not a function` 으로 죽는다. TypeScript 도 못 잡았고, SDK 업그레이드 뒤 이 화면이 깨져 Play 에서 '기능 오작동'으로 반려됐다
+   - 올바른 형태: 액션 컴포넌트 안에서 `useAnimatedStyle(() => ({ transform: [{ translateX: interpolate(translation.value, [-80, 0], [0, 80], Extrapolation.CLAMP) }] }))` + `Reanimated.View`, 닫기는 `methods.close()`
+   - 스와이프 행이 있는 화면은 시뮬레이터에서 **목록을 실제로 띄우고 한 번 스와이프**해 본다
 
 **Quick QA Gate:**
 ```bash
@@ -523,3 +536,5 @@ next_role: rn-harness-evaluator
 - 자체 평가 건너뛰기 금지
 - 핸드오프 파일 없이 QA 진행 금지
 - Import는 반드시 `@/` alias 사용
+- `ios.infoPlist` 에 `CFBundleDevelopmentRegion`·`CFBundleLocalizations`(지원 언어 전부)·`GADApplicationIdentifier`(AdMob 사용 시) 필수
+- `ReanimatedSwipeable` 액션에서 `.interpolate(` 메서드 호출 금지(SharedValue + `interpolate()` 함수 사용)

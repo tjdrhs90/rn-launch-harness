@@ -103,6 +103,17 @@ grep -rn "TODO\|FIXME\|HACK\|XXX\|STUB\|setTimeout.*mock\|placeholder\|dummy" sr
 
 Any stub found = FAIL.
 
+**Known runtime traps TypeScript misses** (this one shipped and got a store rejection):
+
+```bash
+# ReanimatedSwipeable actions get SharedValues — .interpolate() on them crashes when the row renders
+grep -rl "ReanimatedSwipeable" src app 2>/dev/null | xargs -r grep -n "\.interpolate("
+```
+
+A hit on a swipe-action value = FAIL (use `interpolate(translation.value, …)` inside `useAnimatedStyle`, close with
+`methods.close()`). If the app has swipeable rows, the E2E flow must actually render a list
+and swipe one row.
+
 ### Step 6: End-to-End Data Flow Check
 
 Trace at least one complete data flow from user action → state change → UI update. Verify the chain is real, not mocked.
@@ -259,6 +270,7 @@ Launch 6 parallel sub-agents using the **Agent tool**. Each agent focuses on a s
 - Accessibility audit (accessibilityLabel, accessibilityRole)
 - Console.log statements left in code
 - Hardcoded strings that should be constants
+- Gesture-handler API drift: `ReanimatedSwipeable` render callbacks treated as old `Animated` values (`progress.interpolate`)
 
 #### Agent 5: Test Case Generator
 - Generate comprehensive test cases for untested code paths

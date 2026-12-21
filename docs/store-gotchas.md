@@ -144,6 +144,35 @@ only channel you can automate. When fixing a rejection, **update the notes befor
 resubmitting** — say what was wrong, why, and what changed in this build. Stating facts works;
 "we will add this later" does not.
 
+**But reply in the Resolution Center by hand first.** The notes are not a substitute for
+answering the rejection thread. Reply there (web UI) **before** uploading a new build or
+editing metadata — after a new upload the reply box for that rejection can lock, and the
+reviewer is left with no answer to the question they asked.
+
+### Bug-fix promises
+
+Some rejections offer the *Bug Fix Submissions* route: reply that the issue will be fixed in
+the next submission, and the current version can be approved. That approval is given on
+trust. Record every such promise, and before the next submission of that app confirm the fix
+is **in the uploaded binary** (prebuilt `Info.plist`, actual behaviour) — not just merged.
+Break one and the route stops being offered.
+
+## Privacy manifest: `NSPrivacyTracking = true` with no domains → Invalid Binary
+
+`PrivacyInfo.xcprivacy` with `NSPrivacyTracking = true` and an empty
+`NSPrivacyTrackingDomains` passes upload and processing (`VALID`) and then flips to
+`INVALID_BINARY` **after** submission (ITMS-91064). The reason code is only emailed to the
+account holder. For an AdMob app, omit both keys or set `NSPrivacyTracking = false`; listing ad
+domains there makes iOS block ad requests for users who denied ATT. Declare tracking per data
+type and in the App Privacy label instead.
+
+## First non-consumable IAP must ride with an app version
+
+`inAppPurchaseSubmissions` rejects it with `409 FIRST_NON_CONSUMABLE_MUST_BE_SUBMITTED_ON_VERSION`,
+and `reviewSubmissionItems` cannot carry an IAP. Add the IAP and the version to the same
+submission in the App Store Connect web UI. A script that submits only the version sends the
+app to review without its purchase.
+
 ## A released version string cannot take a new build
 
 Uploading a build whose version string matches an already-released version fails:
@@ -187,6 +216,18 @@ require separate Play Console declarations.
 
 Removing your own `<uses-permission>` line does nothing if the dependency declares it.
 Dropping the permission means dropping or replacing the dependency.
+
+## Google Play: first launch and rejected apps
+
+- **Managed publishing cannot be turned on for an app's first publish**, and internal testing
+  does not count. Without it, an approved production release goes live immediately. Publish a
+  **closed testing** release first and turn Managed publishing on right after sending it for
+  review (it works while still in review). From then on every approved release — closed
+  testing included — waits for a human to press *Publish*.
+- **A rejected app stops accepting API submissions.** Commits succeed but come back as
+  `changesNotSentForReview`; the changes sit there until someone presses *Send changes for
+  review* on the Publishing overview. In a batch, one app in this state must not abort the
+  others.
 
 ## Privacy policy URL — readable on iOS, not on Android
 

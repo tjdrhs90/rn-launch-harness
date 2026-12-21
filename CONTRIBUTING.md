@@ -3,6 +3,7 @@
 ## Commit & PR rules
 
 - [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix(scope):`, `docs:`, `chore:`).
+- Commit messages in English only.
 - **Never add AI-authorship trailers** — no `Co-Authored-By`, no "Generated with…" line.
 - No credentials or personal info in the diff.
 - Keep PRs small and focused; open an issue first for larger changes.
