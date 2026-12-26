@@ -136,7 +136,7 @@ async function main() {
           });
         } catch (_) {}
 
-        await publisher.edits.images.upload({
+        await withRetry(() => publisher.edits.images.upload({
           packageName: PACKAGE_NAME,
           editId,
           language: languages[0],
@@ -145,7 +145,7 @@ async function main() {
             mimeType: 'image/png',
             body: fs.createReadStream(filePath),
           },
-        });
+        }));
         console.log(`✓ ${label} uploaded: ${file}`);
       }
     }
@@ -169,7 +169,7 @@ async function main() {
           } catch (_) {}
 
           for (const file of phoneScreenshots) {
-            await publisher.edits.images.upload({
+            await withRetry(() => publisher.edits.images.upload({
               packageName: PACKAGE_NAME,
               editId,
               language: lang,
@@ -178,7 +178,7 @@ async function main() {
                 mimeType: 'image/png',
                 body: fs.createReadStream(path.join(screenshotDir, file)),
               },
-            });
+            }));
             console.log(`✓ [${lang}] Screenshot uploaded: ${file}`);
           }
         }
@@ -273,6 +273,19 @@ async function main() {
   console.log('  □ App category: (Play Console → Store settings → App category)');
   console.log('  □ Countries: (Play Console → Production → Countries/regions)');
   console.log('  □ First AAB upload (app signing key registration, one-time only)');
+}
+
+// Image uploads return 503 now and then. Nothing is live until the edit is committed.
+async function withRetry(run, attempts = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      return await run();
+    } catch (err) {
+      const status = Number(err.code ?? err.response?.status);
+      if (i >= attempts || !(status === 429 || status >= 500)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** (i - 1)));
+    }
+  }
 }
 
 function getReleaseNotes(lang) {

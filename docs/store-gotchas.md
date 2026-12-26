@@ -114,6 +114,18 @@ Also: do **not** create a new version for a rejection. `REJECTED`,
 build to the same version and resubmit. Creating a second version with the same version
 string fails with `ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE`.
 
+### Replacing a build that is still waiting
+
+`WAITING_FOR_REVIEW` can be pulled back and sent again under the same version:
+
+```
+PATCH /v1/reviewSubmissions/<id>   { canceled: true }
+```
+
+Wait until the version is editable, attach the new build, submit again. Read the state right before
+cancelling and stop if it is `IN_REVIEW` or approved. The app returns to the end of the queue, so
+do it only for a real defect.
+
 ### When metadata locks
 
 | Version state | `whatsNew`, URLs, review notes |

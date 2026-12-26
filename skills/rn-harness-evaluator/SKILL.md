@@ -114,9 +114,30 @@ A hit on a swipe-action value = FAIL (use `interpolate(translation.value, …)` 
 `methods.close()`). If the app has swipeable rows, the E2E flow must actually render a list
 and swipe one row.
 
+```bash
+# Raw AsyncStorage under persist: one failed read, then the next save wipes the user's data (DF-2)
+grep -rnE "createJSONStorage\(\(\) => AsyncStorage\)" src app
+# UTC day key: off by one for part of every day outside UTC (DF-4)
+grep -rnE "toISOString\(\)\.(slice|split|substring)" src app
+# Screens with an input whose scroll views swallow the first tap (UX-5)
+grep -rlE "<(TextInput|Input)\b" src app --include="*.tsx" | xargs -r grep -lE "ScrollView|FlatList|FlashList|SectionList" | xargs -r grep -L "keyboardShouldPersistTaps"
+# Keyboard avoidance switched off on Android (UX-5)
+grep -rnE "behavior=.*: *undefined" src app
+# Banner without reserved height
+grep -L "minHeight" src/features/ads/ui/AdBanner.tsx 2>/dev/null
+# Escaped newline or leftover placeholder shown to users
+grep -rnE '\\\\n|\{\{[^}]*$' locales src --include="*.json"
+```
+
+The first, second and fourth are FAIL unless the code explains why; check the others by hand.
+
 ### Step 6: End-to-End Data Flow Check
 
 Trace at least one complete data flow from user action → state change → UI update. Verify the chain is real, not mocked.
+
+When a simulator is available, prove DF-1 on the running app: add an item, edit it, delete another, force-quit, relaunch, and compare. "The tab opens" is not evidence. Keep watching for a few seconds after each action; late errors replace a correct first frame.
+
+**Round N > 1:** a regression test must fail on the code before the fix. Re-check what sits next to each fix too; a fix for saving often breaks closing, and the reverse.
 
 ### Phase 5.1 Judgment
 
@@ -255,7 +276,11 @@ Launch 6 parallel sub-agents using the **Agent tool**. Each agent focuses on a s
 
 #### Agent 3: Edge Case Tester
 - Empty input submission handling
-- Double tap / rapid press protection
+- Double tap / rapid press protection (save, start, buy, claim: count the resulting rows)
+- Storage read failure: reject `getItem` in a test; stored data survives and the user is told
+- Midnight: move the device clock past midnight with the app in the background, then return
+- Keyboard open: first tap on every button, last input of each form visible, on both platforms
+- Arabic and German on a narrow phone, app theme opposite to the system theme (status bar readable)
 - Back button behavior at every screen
 - Large data sets (check FlashList estimatedItemSize, keyExtractor)
 - Boundary values (max length inputs, special characters, emoji)

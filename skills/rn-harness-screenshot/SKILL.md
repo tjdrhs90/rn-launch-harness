@@ -40,20 +40,8 @@ Called by the orchestrator as Phase 9.
 
 #### 0a. Verify AdBanner has EXPO_PUBLIC_HIDE_ADS support
 
-Check `src/features/ads/ui/AdBanner.tsx`:
-```typescript
-export function AdBanner({ size = BannerAdSize.ANCHORED_ADAPTIVE_BANNER }: IAdBannerProps) {
-  // Hide ads during screenshot capture
-  if (process.env.EXPO_PUBLIC_HIDE_ADS === 'true') return null;
-  
-  return (
-    <BannerAd
-      unitId={getAdUnitId('BANNER')}
-      size={size}
-      requestOptions={{ requestNonPersonalizedAdsOnly: true }}
-    />
-  );
-}
+```bash
+grep -n "isAdsHidden\|EXPO_PUBLIC_HIDE_ADS" -r src/features/ads src/shared/config/ads.ts
 ```
 
 If not present, add the `EXPO_PUBLIC_HIDE_ADS` check to:
@@ -327,6 +315,8 @@ Process:
 
 ### Step 8: User Review
 
+First **open every image on its own at original size**. Contact sheets and file counts hide the real faults. Re-capture on: error overlay or dev banner, ad, blank or loading screen, wrong language, clipped text, or the other platform's frame or status bar (no Android frames on the App Store, no iPhone frames on Play).
+
 AskUserQuestion:
 ```
 Screenshots and metadata are ready. Please review:
@@ -335,7 +325,7 @@ Screenshots: docs/harness/store-assets/
 Metadata: docs/harness/store-assets/metadata/ko-KR/
 
 Checklist:
-- [ ] Screenshots look clean (no ads visible)
+- [ ] Every screenshot opened at original size (no ads, errors, blank screens, wrong language)
 - [ ] App name correct
 - [ ] Description accurate
 - [ ] Privacy policy URL: [URL from config]
@@ -365,6 +355,7 @@ next_role: rn-harness-submit
 - Privacy policy URL required (from config.md)
 - **Ads MUST be hidden** during screenshot capture (EXPO_PUBLIC_HIDE_ADS=true)
 - If Maestro unavailable → manual fallback with clear instructions
+- Every screenshot opened at original size, one by one, before upload
 - Screenshots must be reviewed by user before proceeding to submission
 - **iOS keywords.txt MUST use 95-100 characters** (total length including commas). Under-utilizing this field hurts ASO. Generate extra keywords if short, trim if over 100.
 - **screenshot_captions.md MUST include one caption per screenshot**, with headline + subheadline, matched to the actual on-screen content. Benefit-focused, not feature-focused.

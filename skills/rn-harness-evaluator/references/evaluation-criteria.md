@@ -79,6 +79,7 @@ app (routing) → widgets → features → entities → shared
 
 - SafeAreaView: `react-native-safe-area-context`에서 import
 - FlashList: 리스트 렌더링은 반드시 FlashList 사용
-- KeyboardAvoidingView: 폼 화면에 필수
+- KeyboardAvoidingView: 폼 화면에 필수 (Android 포함), 첫 탭이 버튼에 바로 닿을 것
+- 하단 배너: 뜨기 전부터 높이를 비워 화면이 밀리지 않을 것
 - 터치 타겟: minimum 44x44 (hitSlop 포함)
 - 접근성: accessibilityLabel, accessibilityRole 설정

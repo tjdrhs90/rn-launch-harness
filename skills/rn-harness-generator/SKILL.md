@@ -317,7 +317,50 @@ PRD의 모든 feature와 entity에 대해 디렉토리 구조와 타입을 먼�
 1. FSD 모듈 디렉토리 생성 (features/{name}/, entities/{name}/)
 2. TypeScript 타입/인터페이스 정의 (Interface `I` prefix, Type `T` prefix, Enum `E` prefix)
 3. barrel export 생성 (index.ts)
-4. Zustand store 설정 (필요시)
+4. Zustand store 설정 (필요시). 기기에 저장하는 store 는 AsyncStorage 를 바로 넘기지 않고 `createJSONStorage(() => safeStorage)` 를 쓴다 — 읽기에 실패한 뒤 빈 목록으로 시작하면 다음 저장이 사용자의 데이터를 덮어쓴다
+
+```typescript
+// src/shared/lib/safe-storage.ts
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { StateStorage } from 'zustand/middleware';
+
+const unreadable = new Set<string>();
+
+/** True when the stored value could not be read. Tell the user instead of showing an empty list. */
+export const storageReadFailed = (name: string) => unreadable.has(name);
+
+/**
+ * AsyncStorage for zustand `persist`. "Could not read" is not "nothing saved":
+ * starting empty after a failed read lets the next change overwrite the user's data.
+ */
+export const safeStorage: StateStorage = {
+  getItem: async (name) => {
+    let raw: string | null;
+    try {
+      raw = await AsyncStorage.getItem(name);
+      unreadable.delete(name);
+    } catch {
+      unreadable.add(name); // block writes until a read succeeds
+      return null;
+    }
+    if (raw === null) return null;
+    try {
+      JSON.parse(raw);
+      return raw;
+    } catch {
+      await AsyncStorage.setItem(`${name}.corrupt`, raw).catch(() => {
+        unreadable.add(name); // no copy was kept, so do not overwrite the original
+      });
+      return null;
+    }
+  },
+  setItem: async (name, value) => {
+    if (unreadable.has(name)) return;
+    await AsyncStorage.setItem(name, value);
+  },
+  removeItem: (name) => AsyncStorage.removeItem(name),
+};
+```
 
 **Quick QA Gate:**
 ```bash
@@ -361,6 +404,14 @@ Feature hooks를 화면에 연결하고 전체 UI를 구현:
    - 구 `Swipeable` 식 `progress.interpolate(...)`·`translation.interpolate(...)` 는 **행이 렌더링되는 순간** `undefined is not a function` 으로 죽는다. TypeScript 도 못 잡았고, SDK 업그레이드 뒤 이 화면이 깨져 Play 에서 '기능 오작동'으로 반려됐다
    - 올바른 형태: 액션 컴포넌트 안에서 `useAnimatedStyle(() => ({ transform: [{ translateX: interpolate(translation.value, [-80, 0], [0, 80], Extrapolation.CLAMP) }] }))` + `Reanimated.View`, 닫기는 `methods.close()`
    - 스와이프 행이 있는 화면은 시뮬레이터에서 **목록을 실제로 띄우고 한 번 스와이프**해 본다
+10. **키보드** (UX-5)
+   - `TextInput` 이 있는 화면의 모든 스크롤(바깥 부모·가로 칩·모달 안 목록 포함)에 `keyboardShouldPersistTaps="handled"`. 없으면 첫 탭이 키보드만 닫는다
+   - `KeyboardAvoidingView` 는 두 플랫폼 모두 `behavior="padding"`. Android 도 edge-to-edge 라 화면이 스스로 줄지 않는다. iOS 카드형 모달은 `keyboardVerticalOffset` 에 상단 inset 을 더한다
+   - 단일행 입력칸은 컨테이너가 높이를 맡고 `TextInput` 은 `height: '100%'`, `paddingVertical: 0`, `includeFontPadding: false`, `textAlignVertical: 'center'`. 기기 언어가 아랍어면 줄이 높아져 글자가 잘린다
+11. **저장·시작·구매 버튼** (DF-2, DF-3): `useRef` 잠금으로 연타를 막고(state 는 다음 렌더에야 바뀐다), 저장을 `await` 한 뒤 닫거나 성공을 알린다. 실패하면 입력을 남긴 채 알린다
+12. **날짜** (DF-4): 날짜 키는 현지 연·월·일로 만든다. `toISOString().slice(0, 10)` 은 UTC 라 하루 어긋난다. '오늘'은 `AppState` 가 `active` 가 될 때 다시 계산한다
+13. **다국어 앱**: 뒤로·이동 화살표는 `I18nManager.isRTL` 에 맞춰 고른다(아이콘은 저절로 안 뒤집힌다). `+5`·`20%`·`0 / 20` 은 `\u2066…\u2069` 로 묶는다. 노르웨이어는 `nb`·`no`, 옛 Android 의 히브리어·인도네시아어는 `iw`·`in` 도 받는다. 긴 언어(독일어·러시아어)로 좁은 화면을 확인한다
+14. **앱 안 테마 설정**이 있으면 iOS 는 `<StatusBar>` 만으로 부족하다. 루트 `Stack` 의 `screenOptions.statusBarStyle` 도 앱 테마에 맞춘다. 아니면 시계가 바탕색에 묻힌다
 
 **Quick QA Gate:**
 ```bash
@@ -478,7 +529,7 @@ Contract criteria self-verification + handoff document.
 
 ### Round 2+: 피드백 기반 수정
 
-1. `docs/harness/feedback/round-N-*.md` 읽기
+1. `docs/harness/feedback/round-N-*.md` 읽기 (버그 수정에는 **고치기 전 코드에서 실패하는** 테스트를 붙인다)
 2. 모든 FAIL 기준 수정
 3. 버그 수정 (critical > major > minor)
 4. 스텁 → 실제 구현

@@ -46,6 +46,9 @@ the app does not use:
 ["expo-camera",       { "microphonePermission": false }]
 ```
 
+For multi-language apps the base `Info.plist` must hold the purpose string too. A string that
+exists only in the per-language files draws an ITMS-90683 "missing purpose string" email.
+
 **2. Every declared permission belongs to a feature a user can reach.** For each
 `NS*UsageDescription` and each Android permission, name the screen that uses it and the path a
 user takes to get there. A permission for an unreachable or not-yet-built feature is a
@@ -448,7 +451,8 @@ Execute in stages:
 # Step 1: Metadata + images only (no submission)
 node scripts/publish.js --images
 
-# Step 2: Verify in Play Console that everything looks correct
+# Step 2: Verify in Play Console that everything looks correct. Open the store's copy of each
+#         image; Play and App Store re-encode, so compare by eye, not by checksum
 ```
 
 AskUserQuestion:

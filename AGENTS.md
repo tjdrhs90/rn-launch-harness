@@ -35,6 +35,8 @@ Anthropic의 [Harness Design for Long-Running Apps](https://www.anthropic.com/en
 - 화면 전환 시 PanResponder/JS 커스텀 흉내 = FAIL (반드시 `@react-navigation/native-stack` + `react-native-screens` 순정 네이티브 스택 사용)
 - 임의의 커스텀 뒤로가기 헤더 바 남발 및 '(tabs)', '취소' 등 오표기 = FAIL (순정 네이티브 스택 헤더 우선, 루트 Stack 및 각 Screen에 `headerBackButtonDisplayMode: 'minimal'`, `headerBackTitle: ''`, `(tabs)` 스크린에 `title: ''` 설정 필수)
 - 바이너리 언어 설정 누락 = FAIL — prebuild 된 `Info.plist` 의 `CFBundleLocalizations` 에 앱이 지원하는 모든 언어(한국어 전용이면 `["ko"]`)와 `CFBundleDevelopmentRegion` 이 있어야 하고, 다국어 앱은 `expo.locales`·`CFBundleAllowMixedLocalizations` 와 언어별 번역 사전 키 100% 까지. 빠지면 App Store 에 "English" 만 표시된다
+- 읽기 실패를 빈 데이터로 다뤄 저장된 내용을 덮어씀 = FAIL (계약 DF-2, `safeStorage` 사용)
+- 하단 배너가 뜨면서 화면이 밀림 = FAIL (높이를 미리 비움)
 - 가로 분할 버튼 내 텍스트 오버플로우/잘림 방지(`adjustsFontSizeToFit`, `numberOfLines={1}`) 미적용 = FAIL
 
 ## Store Submission

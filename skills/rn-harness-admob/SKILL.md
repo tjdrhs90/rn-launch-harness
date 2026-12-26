@@ -486,68 +486,193 @@ src/features/ads/
 
 ```typescript
 // src/features/ads/ui/AdBanner.tsx
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BannerAd, BannerAdSize } from 'react-native-google-mobile-ads';
 import { getAdUnitId, isAdsHidden } from '@shared/config/ads';
+import { adsReady, isNonPersonalized } from '../lib/init-ads';
 
-interface IAdBannerProps {
-  size?: BannerAdSize;
-}
+/** Anchored adaptive banner height for a width (50–90pt). */
+const bannerHeight = (width: number) =>
+  Math.min(90, Math.max(50, Math.round((width * 50) / 320)));
 
-export function AdBanner({ size = BannerAdSize.ANCHORED_ADAPTIVE_BANNER }: IAdBannerProps) {
-  // Hidden during store screenshot capture (EXPO_PUBLIC_HIDE_ADS=true)
-  if (isAdsHidden()) return null;
-
+export function AdBanner() {
+  const [allowed, setAllowed] = useState<boolean | null>(null); // null = consent still running
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
 
+  useEffect(() => {
+    let alive = true;
+    void adsReady.then((ok) => {
+      if (alive) setAllowed(ok);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // No ad will ever come (screenshots, consent denied): keep only the safe area.
+  if (isAdsHidden() || allowed === false) return <View style={{ height: insets.bottom }} />;
+
+  // The height is reserved before the ad loads and after a failure. A banner that arrives
+  // late and pushes the tab bar up puts itself under a finger that was aiming at a tab.
   return (
-    <View style={{ paddingBottom: insets.bottom, backgroundColor: '#000' }}>
-      <BannerAd
-        unitId={getAdUnitId('BANNER')}
-        size={size}
-        requestOptions={{ requestNonPersonalizedAdsOnly: true }}
-      />
+    <View style={{ paddingBottom: insets.bottom }} className="bg-background">
+      <View style={{ minHeight: bannerHeight(width) }} className="items-center">
+        {allowed && (
+          <BannerAd
+            unitId={getAdUnitId('BANNER')}
+            size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+            requestOptions={{ requestNonPersonalizedAdsOnly: isNonPersonalized() }}
+          />
+        )}
+      </View>
     </View>
   );
 }
 ```
 
 Why this works:
-- The banner itself sits flush against the bottom (no visual gap)
-- The `paddingBottom: insets.bottom` puts a black strip BELOW the banner that fills the home indicator area
-- Banner content stays touchable; nothing overlaps the system UI
-- `backgroundColor: '#000'` blends with status/home indicator on dark theme; use `theme.background` for adaptive theming
+- The banner sits flush against the bottom; the inset below it fills the home indicator area
+- **The banner's height is reserved from the first frame.** Without it a late banner shifts the tab bar and collects accidental taps, which AdMob treats as invalid traffic
+- Requests wait for `adsReady` and use the one consent decision; hooks run before any early return
 
-#### 6d. Interstitial Hook (with frequency cap)
+#### 6d. Interstitial and Rewarded Hooks
+
+Both preload and only show an ad that is **already loaded**. Loading on tap makes the ad appear seconds later, over whatever screen the user has moved to.
 
 ```typescript
 // src/features/ads/hooks/use-interstitial.ts
-import { useCallback, useRef } from 'react';
-import { InterstitialAd, AdEventType } from 'react-native-google-mobile-ads';
-import { getAdUnitId, INTERSTITIAL_MIN_INTERVAL } from '@shared/config/ads';
+import { useCallback, useEffect, useRef } from 'react';
+import { AdEventType, InterstitialAd } from 'react-native-google-mobile-ads';
+import { getAdUnitId, INTERSTITIAL_MIN_INTERVAL, isAdsHidden } from '@shared/config/ads';
+import { adsReady, isNonPersonalized } from '../lib/init-ads';
+
+let lastShownAt = 0; // module level: a ref would restart the cap on every screen
 
 export function useInterstitial() {
-  const lastShownRef = useRef<number>(0);
-  const adRef = useRef(InterstitialAd.createForAdRequest(getAdUnitId('INTERSTITIAL')));
+  const adRef = useRef<InterstitialAd | null>(null);
+  const mounted = useRef(false);
 
-  const show = useCallback(async () => {
-    const now = Date.now();
-    if (now - lastShownRef.current < INTERSTITIAL_MIN_INTERVAL) return false;
-
-    return new Promise<boolean>((resolve) => {
-      const ad = InterstitialAd.createForAdRequest(getAdUnitId('INTERSTITIAL'));
-      ad.addAdEventListener(AdEventType.LOADED, () => {
-        ad.show();
-        lastShownRef.current = Date.now();
-        resolve(true);
-      });
-      ad.addAdEventListener(AdEventType.ERROR, () => resolve(false));
-      ad.load();
+  const load = useCallback(async () => {
+    if (isAdsHidden() || !(await adsReady) || !mounted.current || adRef.current) return;
+    const ad = InterstitialAd.createForAdRequest(getAdUnitId('INTERSTITIAL'), {
+      requestNonPersonalizedAdsOnly: isNonPersonalized(),
     });
+    adRef.current = ad;
+    ad.addAdEventListener(AdEventType.ERROR, () => {
+      if (adRef.current === ad) adRef.current = null; // the next show() asks again
+    });
+    ad.load();
   }, []);
 
+  useEffect(() => {
+    mounted.current = true;
+    void load();
+    return () => {
+      mounted.current = false;
+      adRef.current?.removeAllListeners();
+      adRef.current = null;
+    };
+  }, [load]);
+
+  /** Resolves when the ad has closed, or at once with `false` when none is ready. */
+  const show = useCallback((): Promise<boolean> => {
+    if (Date.now() - lastShownAt < INTERSTITIAL_MIN_INTERVAL) return Promise.resolve(false);
+    const ad = adRef.current;
+    if (!ad?.loaded) {
+      void load();
+      return Promise.resolve(false); // never pop an ad up seconds later
+    }
+    adRef.current = null; // one object, one show — a double tap finds nothing
+    return new Promise((resolve) => {
+      const finish = (shown: boolean) => {
+        ad.removeAllListeners();
+        resolve(shown);
+        void load();
+      };
+      ad.addAdEventListener(AdEventType.OPENED, () => {
+        lastShownAt = Date.now();
+      });
+      ad.addAdEventListener(AdEventType.CLOSED, () => finish(true));
+      ad.addAdEventListener(AdEventType.ERROR, () => finish(false));
+      ad.show().catch(() => finish(false));
+    });
+  }, [load]);
+
   return { show };
+}
+```
+
+```typescript
+// src/features/ads/hooks/use-rewarded.ts
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AdEventType, RewardedAd, RewardedAdEventType } from 'react-native-google-mobile-ads';
+import { getAdUnitId, isAdsHidden } from '@shared/config/ads';
+import { adsReady, isNonPersonalized } from '../lib/init-ads';
+
+export type TRewardResult = 'earned' | 'skipped' | 'unavailable';
+
+export function useRewarded() {
+  const adRef = useRef<RewardedAd | null>(null);
+  const mounted = useRef(false);
+  const showing = useRef(false);
+  const [ready, setReady] = useState(false);
+
+  const load = useCallback(async () => {
+    if (isAdsHidden() || !(await adsReady) || !mounted.current || adRef.current) return;
+    const ad = RewardedAd.createForAdRequest(getAdUnitId('REWARDED'), {
+      requestNonPersonalizedAdsOnly: isNonPersonalized(),
+    });
+    adRef.current = ad;
+    ad.addAdEventListener(RewardedAdEventType.LOADED, () => setReady(true));
+    ad.addAdEventListener(AdEventType.ERROR, () => {
+      if (adRef.current === ad) adRef.current = null;
+    });
+    ad.load();
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    void load();
+    return () => {
+      mounted.current = false;
+      adRef.current?.removeAllListeners();
+      adRef.current = null;
+    };
+  }, [load]);
+
+  /** Answers once, after the ad has closed. Grant the reward only on 'earned'. */
+  const show = useCallback((): Promise<TRewardResult> => {
+    if (showing.current) return Promise.resolve('skipped'); // double tap
+    const ad = adRef.current;
+    if (!ad?.loaded) {
+      void load();
+      return Promise.resolve('unavailable');
+    }
+    adRef.current = null; // one object, one show
+    showing.current = true;
+    setReady(false);
+    return new Promise((resolve) => {
+      let earned = false;
+      const finish = (result: TRewardResult) => {
+        ad.removeAllListeners();
+        showing.current = false;
+        resolve(result);
+        void load();
+      };
+      ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
+        earned = true;
+      });
+      ad.addAdEventListener(AdEventType.CLOSED, () => finish(earned ? 'earned' : 'skipped'));
+      ad.addAdEventListener(AdEventType.ERROR, () => finish('unavailable'));
+      ad.show().catch(() => finish('unavailable'));
+    });
+  }, [load]);
+
+  // `load` again when a screen or sheet with the button opens: a failed load is not retried by itself.
+  return { ready, show, load };
 }
 ```
 
@@ -588,19 +713,25 @@ For **interstitial triggers**:
 ```tsx
 const { show: showInterstitial } = useInterstitial();
 
-const handleNavigateBack = () => {
-  showInterstitial(); // Fire-and-forget, respects frequency cap
-  navigation.goBack();
+const handleFinish = async () => {
+  await showInterstitial(); // false at once when capped or not loaded
+  router.back(); // navigate after the ad closes, not underneath it
 };
 ```
 
 For **rewarded**:
 ```tsx
-const { show: showRewarded } = useRewarded({
-  onRewarded: () => {
-    // Grant reward
-  },
-});
+const { ready, show, load } = useRewarded();
+
+useEffect(() => void load(), [load]); // on the sheet/screen that has the button
+
+const handleWatch = async () => {
+  const result = await show();
+  if (result === 'earned') grantReward(); // the only place that grants it
+  if (result === 'unavailable') Alert.alert(t.adUnavailable);
+};
+
+<Button disabled={!ready} onPress={handleWatch} title={t.watchAd} />
 ```
 
 ### Step 7: Verify
@@ -673,6 +804,9 @@ next_role: rn-harness-acceptance   # Phase 7.5 human gate before build (skip han
 - No ads on payment/checkout screens
 - **AdBanner uses `useSafeAreaInsets` internally for bottom padding** (no gap between ad and screen edge)
 - **Outer container is `<View>` not `<SafeAreaView>`** when AdBanner is at the bottom
+- **Banner height is reserved before the ad loads** — nothing on the screen moves when it arrives
+- Rewards are granted only on `EARNED_REWARD`, once, and a missing ad is told to the user
+- Automated tests never tap a real ad: use test IDs, and in release builds check the tap target first
 - SafeAreaView wraps content with `edges={['top', 'left', 'right']}` only — bottom is handled by AdBanner
 - **UMP consent flow MANDATORY** (`AdsConsent.requestInfoUpdate` → `AdsConsent.showForm` → `mobileAds().initialize()`)
 - **AdMob console must have a published GDPR message** (manual one-time setup)

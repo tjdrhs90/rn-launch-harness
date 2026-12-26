@@ -52,6 +52,10 @@ Give the human a **known-good starting point** — don't ask them to approve an 
    # ...one block per PRD journey (create, list, edit, navigate, etc.)
    ```
 
+   Add one flow that proves data survives: create an item → `stopApp` → `launchApp` (without `clearState`) → assert the item, then delete it and assert again after another relaunch.
+
+   **Updates** (from the second release on): install the previous release, create data, install the new build over it without uninstalling, and check the data. Fresh installs never catch a renamed key or a changed enum value.
+
 3. **Run the flows:**
    ```bash
    maestro test .maestro/

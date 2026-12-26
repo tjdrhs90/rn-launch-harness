@@ -260,6 +260,10 @@ screen loads and `adb logcat` shows no `FATAL EXCEPTION`.
 - **Android R8 keep rules** above — required once minify is on.
 - **Local Maven/CocoaPods mirrors pinned to an older RN** pull the wrong Hermes artifacts
   (compile errors in Hermes/JSI). Point SDK 58 builds at the official repositories.
+- **A local Expo module without a podspec is skipped silently** and only crashes when called. List
+  what is linked with `npx expo-modules-autolinking resolve -p ios`.
+- **After an SDK upgrade, check how components are used**, not only that they compile: changed
+  props and callbacks fail on the screen that renders them.
 - If an upload tool reports failure, check the log for `UPLOAD SUCCEEDED` and the store's
   build list before rebuilding — false failures happen.
 
@@ -316,6 +320,8 @@ Optional — skip unless the user wants it. Both are **manual-start only**:
 - **Android — GitHub Actions:** a `workflow_dispatch` job that builds the AAB, sets
   `versionCode` = Play max + 1 at run time, and signs with the upload keystore stored in repo
   secrets. Verify the AAB's signing certificate matches before any upload.
+- **Pin the toolchain.** Install Node from the official archive at a fixed version and checksum; a
+  Homebrew `node@NN` can break overnight when one of its libraries moves.
 - Building only (artifact, no upload) is safe to run. **Uploading to TestFlight or a Play track
   is a store action — only with the user's explicit go-ahead.**
 
